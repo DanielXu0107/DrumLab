@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { DrumMappingEditor } from './DrumMappingEditor'
 import { LivePerformanceMonitor } from './LivePerformanceMonitor'
 import { RecentDrumHits } from './RecentDrumHits'
 import type { HistoryEntry } from './RecentDrumHits'
 import { createDrumInput } from './midi/drumInput'
+import { getActiveMappingProfile, toDrumMapping } from './midi/mappingProfiles'
+import type { MappingProfiles } from './midi/mappingProfiles'
+import { loadMappingProfiles, saveMappingProfiles } from './midi/mappingStorage'
 import { parseMidiMessage } from './midi/midiParser'
-import type { HiHatPedalPosition, NormalizedDrumHit } from './midi/midiTypes'
+import type { DrumMappingConfig, HiHatPedalPosition, NormalizedDrumHit } from './midi/midiTypes'
 import { ROLAND_TD07_MAPPING } from './midi/rolandTd07'
 import './App.css'
 
@@ -32,7 +36,19 @@ function App() {
   const [requesting, setRequesting] = useState(false)
   const [accessError, setAccessError] = useState<string | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
+  const [mappingSettings, setMappingSettings] = useState(loadMappingProfiles)
+  const activeMapping = useRef<DrumMappingConfig | null>(null)
   const nextEventId = useRef(0)
+
+  if (activeMapping.current === null) {
+    activeMapping.current = toDrumMapping(getActiveMappingProfile(mappingSettings.profiles))
+  }
+
+  const applyMappingProfiles = useCallback((profiles: MappingProfiles) => {
+    // Swap the mapping used by the existing MIDI listener without reopening the input.
+    activeMapping.current = toDrumMapping(getActiveMappingProfile(profiles))
+    setMappingSettings({ profiles, status: saveMappingProfiles(profiles) })
+  }, [])
 
   const activeInput = inputs.find((input) => input.id === selectedInput?.id)
   const activeHiHat = hiHatReadings?.input === activeInput ? hiHatReadings : null
@@ -104,7 +120,7 @@ function App() {
       const { data, timeStamp } = message
       if (!data || input.state !== 'connected') return
 
-      const event = drumInput.process(parseMidiMessage(data, timeStamp))
+      const event = drumInput.process(parseMidiMessage(data, timeStamp), activeMapping.current ?? undefined)
       if (!event) return
 
       if (event.type === 'pedal') {
@@ -215,6 +231,11 @@ function App() {
         )}
       </section>
 
+      <DrumMappingEditor
+        profiles={mappingSettings.profiles}
+        saveStatus={mappingSettings.status}
+        onChange={applyMappingProfiles}
+      />
       <LivePerformanceMonitor
         latestHit={events[0] ?? null}
         pedalPosition={activeHiHat?.position ?? null}

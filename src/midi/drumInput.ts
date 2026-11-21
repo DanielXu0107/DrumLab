@@ -11,11 +11,11 @@ type DrumInputEvent =
   | { type: 'pedal'; position: HiHatPedalPosition }
   | { type: 'hit'; hit: TrackedDrumHit }
 
-export function createDrumInput(mapping: DrumMappingConfig) {
+export function createDrumInput(defaultMapping: DrumMappingConfig) {
   const tracker = createHiHatTracker()
 
   return {
-    process(event: ParsedMidiEvent | null): DrumInputEvent | null {
+    process(event: ParsedMidiEvent | null, mapping = defaultMapping): DrumInputEvent | null {
       if (event?.type === 'control-change') {
         const position = tracker.update(event)
         return position ? { type: 'pedal', position } : null
