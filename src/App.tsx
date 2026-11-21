@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { mapDrumHit } from './midi/drumMapping'
+import { parseMidiMessage } from './midi/midiParser'
+import type { NormalizedDrumHit } from './midi/midiTypes'
+import { ROLAND_TD07_MAPPING } from './midi/rolandTd07'
 import './App.css'
 
 const MAX_EVENTS = 20
 
-type NoteOn = {
-  id: number
-  note: number
-  velocity: number
-  channel: number
-  timestamp: number
-  rawBytes: string
+type HistoryEntry = NormalizedDrumHit & { id: number }
+
+function formatMidiBytes(bytes: readonly number[]) {
+  return bytes.map((byte) => byte.toString(16).padStart(2, '0')).join(' ').toUpperCase()
 }
 
 function getConnectedInputs(access: MIDIAccess) {
@@ -24,7 +25,7 @@ function App() {
   const [access, setAccess] = useState<MIDIAccess | null>(null)
   const [inputs, setInputs] = useState<MIDIInput[]>([])
   const [selectedInput, setSelectedInput] = useState<MIDIInput | null>(null)
-  const [events, setEvents] = useState<NoteOn[]>([])
+  const [events, setEvents] = useState<HistoryEntry[]>([])
   const [requesting, setRequesting] = useState(false)
   const [accessError, setAccessError] = useState<string | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
@@ -77,21 +78,14 @@ function App() {
 
     function handleMessage(message: MIDIMessageEvent) {
       const { data, timeStamp } = message
-      if (!data || data.length !== 3) return
+      if (!data) return
 
-      const [status, note, velocity] = data
-      // The upper four bits identify Note On. Zero velocity represents a release.
-      if ((status & 0xf0) !== 0x90 || velocity === 0) return
+      const parsed = parseMidiMessage(data, timeStamp)
+      if (parsed?.type !== 'note-on') return
 
-      const event: NoteOn = {
+      const event: HistoryEntry = {
+        ...mapDrumHit(parsed, ROLAND_TD07_MAPPING),
         id: nextEventId.current++,
-        note,
-        velocity,
-        channel: (status & 0x0f) + 1,
-        timestamp: timeStamp,
-        rawBytes: Array.from(data, (byte) => byte.toString(16).padStart(2, '0'))
-          .join(' ')
-          .toUpperCase(),
       }
       setEvents((previous) => [event, ...previous].slice(0, MAX_EVENTS))
     }
@@ -200,6 +194,8 @@ function App() {
             <thead>
               <tr>
                 <th scope="col">Note number</th>
+                <th scope="col">Instrument</th>
+                <th scope="col">Articulation</th>
                 <th scope="col">Velocity</th>
                 <th scope="col">Channel</th>
                 <th scope="col">Timestamp (ms)</th>
@@ -208,15 +204,17 @@ function App() {
             </thead>
             <tbody>
               {events.length === 0 && (
-                <tr><td colSpan={5}>Play a pad on the selected input to see events here.</td></tr>
+                <tr><td colSpan={7}>Play a pad on the selected input to see events here.</td></tr>
               )}
               {events.map((event) => (
                 <tr key={event.id}>
                   <td>{event.note}</td>
+                  <td>{event.instrument}</td>
+                  <td>{event.articulation ?? '—'}</td>
                   <td>{event.velocity}</td>
                   <td>{event.channel}</td>
                   <td>{event.timestamp.toFixed(2)}</td>
-                  <td><code>{event.rawBytes}</code></td>
+                  <td><code>{formatMidiBytes(event.bytes)}</code></td>
                 </tr>
               ))}
             </tbody>
