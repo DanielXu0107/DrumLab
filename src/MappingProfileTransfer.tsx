@@ -8,6 +8,7 @@ import {
   serializeMappingProfile,
 } from './midi/mappingProfileFiles'
 import type { MappingProfile, MappingProfileData, MappingProfiles } from './midi/mappingProfiles'
+import type { MappingProfileWriter } from './midi/mappingStorage'
 
 type ImportState =
   | { type: 'idle' }
@@ -19,10 +20,11 @@ type ImportState =
 type MappingProfileTransferProps = {
   profile: MappingProfile
   profiles: MappingProfiles
+  save: MappingProfileWriter
   onImported: (profiles: MappingProfiles) => void
 }
 
-export function MappingProfileTransfer({ profile, profiles, onImported }: MappingProfileTransferProps) {
+export function MappingProfileTransfer({ profile, profiles, save, onImported }: MappingProfileTransferProps) {
   const [importState, setImportState] = useState<ImportState>({ type: 'idle' })
   const [exportError, setExportError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
@@ -72,7 +74,7 @@ export function MappingProfileTransfer({ profile, profiles, onImported }: Mappin
   function confirmImport() {
     if (importState.type !== 'preview') return
 
-    const result = confirmMappingProfileImport(importState.data, profiles)
+    const result = confirmMappingProfileImport(importState.data, profiles, save)
     if (result.type === 'error') {
       setImportState({ ...importState, saveError: result.message })
       return

@@ -13,7 +13,7 @@ import {
   updateMappingEntry,
 } from './midi/mappingProfiles'
 import type { MappingEntry, MappingProfiles } from './midi/mappingProfiles'
-import type { MappingSaveStatus } from './midi/mappingStorage'
+import type { MappingProfileWriter, MappingSaveStatus } from './midi/mappingStorage'
 
 type MappingDraft = {
   originalNote: number | null
@@ -25,6 +25,7 @@ type MappingDraft = {
 type DrumMappingEditorProps = {
   profiles: MappingProfiles
   saveStatus: MappingSaveStatus
+  save: MappingProfileWriter
   onChange: (profiles: MappingProfiles) => void
   onImported: (profiles: MappingProfiles) => void
   midiLearn: MidiLearnControls
@@ -36,6 +37,8 @@ const SAVE_MESSAGES: Record<MappingSaveStatus, string> = {
   invalid: 'Saved mapping data is invalid or unsupported. Using the TD-07 default.',
   unavailable: 'Browser storage is unavailable. Using the TD-07 default.',
   unsaved: 'Changes are active for this session. Browser storage could not save them.',
+  conflict: 'Saved profiles changed in another tab. Export any edits you want to keep, then reload.',
+  unsupported: 'Saved profiles use an unsupported format. Use a compatible DrumLab version to open them. Changes here are session only.',
 }
 
 function describeAssignment({ instrument, articulation }: MappingEntry) {
@@ -45,6 +48,7 @@ function describeAssignment({ instrument, articulation }: MappingEntry) {
 export const DrumMappingEditor = memo(function DrumMappingEditor({
   profiles,
   saveStatus,
+  save,
   onChange,
   onImported,
   midiLearn,
@@ -152,7 +156,7 @@ export const DrumMappingEditor = memo(function DrumMappingEditor({
         </div>
         {profileError && <p id="mapping-profile-error" className="error" role="alert">{profileError}</p>}
         <p role="status">{SAVE_MESSAGES[saveStatus]}</p>
-        <MappingProfileTransfer profile={activeProfile} profiles={profiles} onImported={onImported} />
+        <MappingProfileTransfer profile={activeProfile} profiles={profiles} save={save} onImported={onImported} />
 
         {editable && (
           <div className="mapping-actions">

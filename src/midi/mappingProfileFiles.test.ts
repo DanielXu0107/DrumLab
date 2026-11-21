@@ -15,7 +15,7 @@ import {
   toDrumMapping,
 } from './mappingProfiles'
 import type { MappingProfile, MappingProfileData, MappingProfiles } from './mappingProfiles'
-import { loadMappingProfiles, MAPPING_STORAGE_KEY } from './mappingStorage'
+import { createMappingProfileStore, loadMappingProfiles, MAPPING_STORAGE_KEY } from './mappingStorage'
 import { captureMidiLearn, confirmMidiLearn, startMidiLearn } from './midiLearn'
 import { parseMidiMessage } from './midiParser'
 import { ROLAND_TD07_MAPPING } from './rolandTd07'
@@ -148,7 +148,7 @@ describe('mapping profile import confirmation', () => {
     const storage = memoryStorage()
     const parsed = await readMappingProfileFile(jsonFile(existing))
     if (parsed.type !== 'valid') throw new Error('Expected a valid file')
-    const result = confirmMappingProfileImport(parsed.data, library, storage)
+    const result = confirmMappingProfileImport(parsed.data, library, createMappingProfileStore(storage).save)
     if (result.type !== 'imported') throw new Error('Expected a successful import')
 
     expect(result.profiles.activeProfileId).toBe(library.activeProfileId)
@@ -161,7 +161,8 @@ describe('mapping profile import confirmation', () => {
     const raw = { ...JSON.parse(serializeMappingProfile(DEFAULT_MAPPING_PROFILE)), id: DEFAULT_MAPPING_PROFILE.id }
     const read = await readMappingProfileFile(jsonFile(raw))
     if (read.type !== 'valid') throw new Error('Expected a valid TD-07 file')
-    const result = confirmMappingProfileImport(read.data, DEFAULT_MAPPING_PROFILES, memoryStorage(DEFAULT_MAPPING_PROFILES))
+    const store = createMappingProfileStore(memoryStorage(DEFAULT_MAPPING_PROFILES))
+    const result = confirmMappingProfileImport(read.data, DEFAULT_MAPPING_PROFILES, store.save)
     if (result.type !== 'imported') throw new Error('Expected a successful import')
 
     expect(getActiveMappingProfile(result.profiles)).toBe(DEFAULT_MAPPING_PROFILE)
@@ -174,14 +175,28 @@ describe('mapping profile import confirmation', () => {
   it('reports storage errors without publishing an imported profile', () => {
     const storage = memoryStorage()
     storage.setItem.mockImplementation(() => { throw new Error('Quota exceeded') })
-    expect(confirmMappingProfileImport(data, library, storage))
+    expect(confirmMappingProfileImport(data, library, createMappingProfileStore(storage).save))
       .toMatchObject({ type: 'error', message: expect.stringContaining('Could not save') })
     expect(loadMappingProfiles(storage).profiles).toEqual(library)
     expect(library.customProfiles).toEqual([existing])
   })
 
+  it('does not save a stale preview over another tab’s new profile', () => {
+    const storage = memoryStorage()
+    const staleTab = createMappingProfileStore(storage)
+    const otherTab = createMappingProfileStore(storage)
+    const imported = confirmMappingProfileImport({ ...data, name: 'Stage kit' }, library, otherTab.save)
+    if (imported.type !== 'imported') throw new Error('Expected a successful import')
+
+    expect(confirmMappingProfileImport(data, library, staleTab.save)).toMatchObject({
+      type: 'error', message: expect.stringContaining('changed in another tab'),
+    })
+    expect(loadMappingProfiles(storage).profiles).toEqual(imported.profiles)
+  })
+
   it('keeps MIDI Learn and recorded CC4 snapshots working after an imported profile is activated', () => {
-    const imported = confirmMappingProfileImport(data, DEFAULT_MAPPING_PROFILES, memoryStorage())
+    const store = createMappingProfileStore(memoryStorage(DEFAULT_MAPPING_PROFILES))
+    const imported = confirmMappingProfileImport(data, DEFAULT_MAPPING_PROFILES, store.save)
     if (imported.type !== 'imported') throw new Error('Expected a successful import')
     const profiles = { ...imported.profiles, activeProfileId: imported.profile.id }
     const input = createDrumInput(ROLAND_TD07_MAPPING)

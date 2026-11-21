@@ -7,7 +7,7 @@ import type { HistoryEntry } from './RecentDrumHits'
 import { createDrumInput } from './midi/drumInput'
 import { getActiveMappingProfile, toDrumMapping } from './midi/mappingProfiles'
 import type { MappingProfiles } from './midi/mappingProfiles'
-import { loadMappingProfiles, saveMappingProfiles } from './midi/mappingStorage'
+import { createMappingProfileStore } from './midi/mappingStorage'
 import {
   captureMidiLearn,
   confirmMidiLearn,
@@ -17,6 +17,7 @@ import {
   startMidiLearn,
 } from './midi/midiLearn'
 import type { MidiLearnDevice, MidiLearnState } from './midi/midiLearn'
+import { createMidiInputOpener } from './midi/midiPortLifecycle'
 import { parseMidiMessage } from './midi/midiParser'
 import type { DrumMappingConfig, HiHatPedalPosition, NormalizedDrumHit } from './midi/midiTypes'
 import { ROLAND_TD07_MAPPING } from './midi/rolandTd07'
@@ -29,7 +30,7 @@ type HiHatReadings = {
   latestHit: NormalizedDrumHit | null
 }
 
-type LearnInput = MidiLearnDevice & { input: MIDIInput }
+type InputSession = MidiLearnDevice & { input: MIDIInput }
 
 function getConnectedInputs(access: MIDIAccess) {
   return Array.from(access.inputs.values()).filter((input) => input.state === 'connected')
@@ -43,17 +44,20 @@ function App() {
   const [access, setAccess] = useState<MIDIAccess | null>(null)
   const [inputs, setInputs] = useState<MIDIInput[]>([])
   const [selectedInput, setSelectedInput] = useState<MIDIInput | null>(null)
+  const [listeningInput, setListeningInput] = useState<MIDIInput | null>(null)
   const [events, setEvents] = useState<HistoryEntry[]>([])
   const [hiHatReadings, setHiHatReadings] = useState<(HiHatReadings & { input: MIDIInput }) | null>(null)
   const [requesting, setRequesting] = useState(false)
   const [accessError, setAccessError] = useState<string | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
-  const [mappingSettings, setMappingSettings] = useState(loadMappingProfiles)
+  const [openInput] = useState(createMidiInputOpener)
+  const [mappingStore] = useState(createMappingProfileStore)
+  const [mappingSettings, setMappingSettings] = useState(mappingStore.settings)
   const activeMapping = useRef<DrumMappingConfig | null>(null)
   const nextEventId = useRef(0)
   const [learnState, setLearnState] = useState<MidiLearnState>(MIDI_LEARN_IDLE)
   const currentLearnState = useRef(learnState)
-  const learnInput = useRef<LearnInput | null>(null)
+  const activeInputSession = useRef<InputSession | null>(null)
 
   if (activeMapping.current === null) {
     activeMapping.current = toDrumMapping(getActiveMappingProfile(mappingSettings.profiles))
@@ -70,8 +74,8 @@ function App() {
     transitionLearn(invalidateMidiLearn(currentLearnState.current, 'Mapping settings changed. Start MIDI Learn again.'))
     // Swap the mapping used by the existing MIDI listener without reopening the input.
     activeMapping.current = toDrumMapping(getActiveMappingProfile(profiles))
-    setMappingSettings({ profiles, status: saveMappingProfiles(profiles) })
-  }, [transitionLearn])
+    setMappingSettings({ profiles, status: mappingStore.save(profiles) })
+  }, [mappingStore, transitionLearn])
 
   const showImportedProfiles = useCallback((profiles: MappingProfiles) => {
     // Import has already saved the library and kept its active profile.
@@ -81,21 +85,22 @@ function App() {
   const activeInput = inputs.find((input) => input.id === selectedInput?.id)
   const activeHiHat = hiHatReadings?.input === activeInput ? hiHatReadings : null
   const supportsMidi = typeof navigator.requestMIDIAccess === 'function'
-  const learnReady = activeInput?.state === 'connected' && activeInput.connection === 'open'
+  const inputReady = activeInput === listeningInput &&
+    activeInput?.state === 'connected' && activeInput.connection === 'open'
   const profiles = mappingSettings.profiles
 
   const midiLearn = useMemo<MidiLearnControls>(() => {
     const profile = getActiveMappingProfile(profiles)
 
     function currentDevice() {
-      const source = learnInput.current
-      return source && source.input === activeInput &&
+      const source = activeInputSession.current
+      return inputReady && source && source.input === activeInput &&
         source.input.state === 'connected' && source.input.connection === 'open' ? source : null
     }
 
     return {
       state: learnState,
-      ready: learnReady,
+      ready: inputReady,
       onStart(target) {
         const { type } = currentLearnState.current
         if (type === 'listening' || type === 'captured') return
@@ -122,7 +127,7 @@ function App() {
         }
       },
     }
-  }, [activeInput, applyMappingProfiles, learnReady, learnState, profiles, transitionLearn])
+  }, [activeInput, applyMappingProfiles, inputReady, learnState, profiles, transitionLearn])
 
   async function requestMidiAccess() {
     setRequesting(true)
@@ -166,8 +171,8 @@ function App() {
     const input = activeInput
 
     const drumInput = createDrumInput(ROLAND_TD07_MAPPING)
-    let source: LearnInput = { input, deviceId: input.id, connectionId: Symbol() }
-    learnInput.current = source
+    let source: InputSession = { input, deviceId: input.id, connectionId: Symbol() }
+    activeInputSession.current = source
     let cancelled = false
 
     function updateHiHatReadings(update: Partial<HiHatReadings>) {
@@ -187,19 +192,20 @@ function App() {
     function handleInputStateChange() {
       if (input.state !== 'disconnected') return
       resetHiHat()
-      if (learnInput.current === source) {
+      if (activeInputSession.current === source) {
         transitionLearn(invalidateMidiLearn(currentLearnState.current, 'MIDI input disconnected. Reconnect to learn again.'))
         source = { ...source, connectionId: Symbol() }
-        learnInput.current = source
+        activeInputSession.current = source
       }
     }
 
     function handleMessage(message: MIDIMessageEvent) {
       const { data, timeStamp } = message
-      if (!data || input.state !== 'connected') return
+      if (!data || activeInputSession.current !== source ||
+        input.state !== 'connected' || input.connection !== 'open') return
 
       const parsed = parseMidiMessage(data, timeStamp)
-      if (learnInput.current === source && currentLearnState.current.type === 'listening') {
+      if (currentLearnState.current.type === 'listening') {
         transitionLearn(captureMidiLearn(currentLearnState.current, source, parsed))
       }
       const event = drumInput.process(parsed, activeMapping.current ?? undefined)
@@ -215,14 +221,19 @@ function App() {
       if (entry.pedalPosition !== undefined) updateHiHatReadings({ latestHit: entry })
     }
 
-    input.addEventListener('midimessage', handleMessage)
     input.addEventListener('statechange', handleInputStateChange)
-    void input.open().then(
+    const connection = openInput(input)
+    void connection.ready.then(
       () => {
-        if (!cancelled) setInputError(null)
+        if (cancelled || activeInputSession.current !== source) return
+
+        // Adding a MIDI message listener can itself open the port.
+        input.addEventListener('midimessage', handleMessage)
+        setListeningInput(input)
+        setInputError(null)
       },
       () => {
-        if (!cancelled) {
+        if (!cancelled && activeInputSession.current === source) {
           setInputError(
             `Could not open ${getInputName(input)}. Check whether another app is using it, then clear the selection and try again.`,
           )
@@ -234,15 +245,15 @@ function App() {
       cancelled = true
       input.removeEventListener('midimessage', handleMessage)
       input.removeEventListener('statechange', handleInputStateChange)
+      setListeningInput((current) => current === input ? null : current)
       resetHiHat()
-      if (learnInput.current === source) {
-        learnInput.current = null
+      if (activeInputSession.current === source) {
+        activeInputSession.current = null
         transitionLearn(invalidateMidiLearn(currentLearnState.current, 'MIDI input changed. Start MIDI Learn again.'))
       }
-      // A disconnected input may reject close().
-      void input.close().catch(() => {})
+      void connection.release()
     }
-  }, [activeInput, transitionLearn])
+  }, [activeInput, openInput, transitionLearn])
 
   let status = 'Request MIDI access to see available devices.'
   if (!supportsMidi) {
@@ -253,7 +264,7 @@ function App() {
     status = 'Waiting for MIDI permission…'
   } else if (activeInput) {
     status =
-      activeInput.connection === 'open'
+      inputReady
         ? `Listening to ${getInputName(activeInput)}.`
         : `Opening ${getInputName(activeInput)}…`
   } else if (selectedInput) {
@@ -290,8 +301,12 @@ function App() {
               disabled={inputs.length === 0}
               onChange={(event) => {
                 const input = inputs.find((input) => input.id === event.target.value)
+                if ((input?.id ?? '') === (selectedInput?.id ?? '')) return
+
+                activeInputSession.current = null
                 transitionLearn(invalidateMidiLearn(currentLearnState.current, 'MIDI input changed. Start MIDI Learn again.'))
                 setSelectedInput(input ?? null)
+                setListeningInput(null)
                 setInputError(null)
                 setEvents([])
                 setHiHatReadings(null)
@@ -321,6 +336,7 @@ function App() {
       <DrumMappingEditor
         profiles={mappingSettings.profiles}
         saveStatus={mappingSettings.status}
+        save={mappingStore.save}
         onChange={applyMappingProfiles}
         onImported={showImportedProfiles}
         midiLearn={midiLearn}

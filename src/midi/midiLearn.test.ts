@@ -6,7 +6,7 @@ import {
   getActiveMappingProfile,
   toDrumMapping,
 } from './mappingProfiles'
-import { loadMappingProfiles, saveMappingProfiles } from './mappingStorage'
+import { createMappingProfileStore, loadMappingProfiles } from './mappingStorage'
 import {
   captureMidiLearn,
   confirmMidiLearn,
@@ -191,7 +191,7 @@ describe('MIDI Learn assignments', () => {
     expect(result.profiles.customProfiles[1]).toBe(other.customProfiles[1])
     const items = new Map<string, string>()
     const storage = { getItem: (key: string) => items.get(key) ?? null, setItem: (k: string, v: string) => { items.set(k, v) } }
-    expect(saveMappingProfiles(result.profiles, storage)).toBe('saved')
+    expect(createMappingProfileStore(storage).save(result.profiles)).toBe('saved')
     expect(loadMappingProfiles(storage).profiles).toEqual(result.profiles)
   })
 

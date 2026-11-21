@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_MAPPING_PROFILES, getActiveMappingProfile } from './mappingProfiles'
 import type { MappingProfile, MappingProfiles } from './mappingProfiles'
-import { loadMappingProfiles, MAPPING_STORAGE_KEY, saveMappingProfiles } from './mappingStorage'
+import { createMappingProfileStore, loadMappingProfiles, MAPPING_STORAGE_KEY } from './mappingStorage'
 
 const custom: MappingProfile = {
   version: 1,
@@ -37,7 +37,7 @@ describe('mapping persistence', () => {
 
   it('serializes a custom profile and restores the active profile ID and entries', () => {
     const storage = memoryStorage()
-    expect(saveMappingProfiles(savedProfiles, storage)).toBe('saved')
+    expect(createMappingProfileStore(storage).save(savedProfiles)).toBe('saved')
     expect(storage.setItem).toHaveBeenCalledWith(MAPPING_STORAGE_KEY, JSON.stringify(savedProfiles))
     const restored = loadMappingProfiles(storage)
     expect(restored).toEqual({ profiles: savedProfiles, status: 'saved' })
@@ -47,7 +47,7 @@ describe('mapping persistence', () => {
   it('retains custom profiles when the built-in profile is selected', () => {
     const storage = memoryStorage()
     const profiles = { ...savedProfiles, activeProfileId: DEFAULT_MAPPING_PROFILES.activeProfileId }
-    expect(saveMappingProfiles(profiles, storage)).toBe('saved')
+    expect(createMappingProfileStore(storage).save(profiles)).toBe('saved')
     expect(loadMappingProfiles(storage).profiles).toEqual(profiles)
   })
 
@@ -60,8 +60,6 @@ describe('mapping persistence', () => {
 
   it.each([
     { name: 'missing profile fields', profiles: { ...savedProfiles, customProfiles: [{ id: custom.id }] } },
-    { name: 'unsupported library version', profiles: { ...savedProfiles, version: 2 } },
-    { name: 'unsupported profile version', profiles: { ...savedProfiles, customProfiles: [{ ...custom, version: 2 }] } },
     { name: 'missing active profile', profiles: { ...savedProfiles, activeProfileId: 'missing' } },
     { name: 'duplicate profile ID', profiles: { ...savedProfiles, customProfiles: [custom, custom] } },
     { name: 'reserved preset ID', profiles: {
@@ -94,12 +92,64 @@ describe('mapping persistence', () => {
 
     expect(loadMappingProfiles(blockedStorage))
       .toEqual({ profiles: DEFAULT_MAPPING_PROFILES, status: 'unavailable' })
-    expect(saveMappingProfiles(savedProfiles, blockedStorage)).toBe('unsaved')
+    expect(createMappingProfileStore(blockedStorage).save(savedProfiles)).toBe('unsaved')
   })
 
   it('refuses to replace saved data with an invalid profile library', () => {
     const storage = memoryStorage(JSON.stringify(savedProfiles))
-    expect(saveMappingProfiles({ ...savedProfiles, activeProfileId: 'missing' }, storage)).toBe('unsaved')
+    expect(createMappingProfileStore(storage).save({ ...savedProfiles, activeProfileId: 'missing' })).toBe('unsaved')
     expect(loadMappingProfiles(storage).profiles).toEqual(savedProfiles)
+  })
+
+  it.each([
+    { ...savedProfiles, version: 2 },
+    { ...savedProfiles, customProfiles: [{ ...custom, version: 2 }] },
+  ])('protects unsupported saved schema versions from overwrite', (unsupported) => {
+    const json = JSON.stringify(unsupported)
+    const storage = memoryStorage(json)
+    const store = createMappingProfileStore(storage)
+
+    expect(store.settings).toEqual({ profiles: DEFAULT_MAPPING_PROFILES, status: 'unsupported' })
+    expect(store.save(savedProfiles)).toBe('unsupported')
+    expect(storage.getItem(MAPPING_STORAGE_KEY)).toBe(json)
+    expect(storage.setItem).not.toHaveBeenCalled()
+  })
+
+  it('blocks a stale tab from replacing a newly saved profile just by switching profiles', () => {
+    const storage = memoryStorage(JSON.stringify(savedProfiles))
+    const firstTab = createMappingProfileStore(storage)
+    const secondTab = createMappingProfileStore(storage)
+    const additional = { ...custom, id: 'custom-2', name: 'Stage kit' }
+    const newer = { ...savedProfiles, customProfiles: [custom, additional] }
+
+    expect(firstTab.save(newer)).toBe('saved')
+    expect(secondTab.save({ ...savedProfiles, activeProfileId: DEFAULT_MAPPING_PROFILES.activeProfileId }))
+      .toBe('conflict')
+    expect(storage.setItem).toHaveBeenCalledTimes(1)
+    expect(loadMappingProfiles(storage).profiles).toEqual(newer)
+  })
+
+  it('protects previously saved data when browser storage becomes accessible after load', () => {
+    const storage = memoryStorage(JSON.stringify(savedProfiles))
+    const getItem = vi.fn(storage.getItem).mockImplementationOnce(() => {
+      throw new Error('Storage temporarily blocked')
+    })
+    const store = createMappingProfileStore({ ...storage, getItem })
+
+    expect(store.settings.status).toBe('unavailable')
+    expect(store.save(DEFAULT_MAPPING_PROFILES)).toBe('conflict')
+    expect(storage.setItem).not.toHaveBeenCalled()
+  })
+
+  it('allows retry after a failed write and updates the baseline after each successful save', () => {
+    const storage = memoryStorage()
+    const store = createMappingProfileStore(storage)
+    storage.setItem.mockImplementationOnce(() => { throw new Error('Quota exceeded') })
+
+    expect(store.save(savedProfiles)).toBe('unsaved')
+    expect(store.save(savedProfiles)).toBe('saved')
+    expect(store.save({ ...savedProfiles, activeProfileId: DEFAULT_MAPPING_PROFILES.activeProfileId }))
+      .toBe('saved')
+    expect(loadMappingProfiles(storage).profiles.customProfiles).toEqual([custom])
   })
 })

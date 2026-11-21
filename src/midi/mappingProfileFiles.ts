@@ -1,8 +1,7 @@
 import { appendMappingProfile, DEFAULT_MAPPING_PROFILE } from './mappingProfiles'
 import type { MappingProfileData, MappingProfiles } from './mappingProfiles'
 import { validateMappingProfileData } from './mappingProfileValidation'
-import { saveMappingProfiles } from './mappingStorage'
-import type { MappingStorage } from './mappingStorage'
+import type { MappingProfileWriter } from './mappingStorage'
 
 export const MAX_PROFILE_FILE_SIZE = 1024 * 1024
 
@@ -63,12 +62,22 @@ export function previewMappingProfileImport(data: MappingProfileData, profiles: 
 export function confirmMappingProfileImport(
   data: MappingProfileData,
   profiles: MappingProfiles,
-  storage?: MappingStorage,
+  save: MappingProfileWriter,
 ) {
   const { importName } = previewMappingProfileImport(data, profiles)
   const next = appendMappingProfile(profiles, { ...data, name: importName })
-  if (saveMappingProfiles(next.profiles, storage) !== 'saved') {
-    return { type: 'error' as const, message: 'Could not save the imported profile. Browser storage may be full or unavailable.' }
+  const status = save(next.profiles)
+  if (status === 'conflict') return {
+    type: 'error' as const,
+    message: 'Saved profiles changed in another tab. Reload, then select the file again.',
+  }
+  if (status === 'unsupported') return {
+    type: 'error' as const,
+    message: 'Saved profiles use an unsupported format. Open them in a compatible version of DrumLab before importing.',
+  }
+  if (status !== 'saved') return {
+    type: 'error' as const,
+    message: 'Could not save the imported profile. Browser storage may be full or unavailable.',
   }
   return { type: 'imported' as const, ...next }
 }

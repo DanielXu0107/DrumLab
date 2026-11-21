@@ -8,7 +8,9 @@ import { isRecord, validateMappingProfileData } from './mappingProfileValidation
 export const MAPPING_STORAGE_KEY = 'drumlab:mapping-profiles:v1'
 
 export type MappingStorage = Pick<Storage, 'getItem' | 'setItem'>
-export type MappingSaveStatus = 'default' | 'saved' | 'invalid' | 'unavailable' | 'unsaved'
+export type MappingWriteStatus = 'saved' | 'unsaved' | 'conflict' | 'unsupported'
+export type MappingSaveStatus = 'default' | 'invalid' | 'unavailable' | MappingWriteStatus
+export type MappingProfileWriter = (profiles: MappingProfiles) => MappingWriteStatus
 
 export type MappingSettings = {
   profiles: MappingProfiles
@@ -35,32 +37,61 @@ function isMappingProfiles(value: unknown): value is MappingProfiles {
   return ids.has(value.activeProfileId)
 }
 
-export function loadMappingProfiles(storage?: MappingStorage): MappingSettings {
-  let json: string | null
-  try {
-    json = (storage ?? window.localStorage).getItem(MAPPING_STORAGE_KEY)
-  } catch {
-    return { profiles: DEFAULT_MAPPING_PROFILES, status: 'unavailable' }
-  }
+function hasUnsupportedVersion(value: unknown) {
+  return isRecord(value) && typeof value.version === 'number' && value.version !== 1
+}
+
+function readSettings(json: string | null | undefined): MappingSettings {
+  if (json === undefined) return { profiles: DEFAULT_MAPPING_PROFILES, status: 'unavailable' }
   if (json === null) return { profiles: DEFAULT_MAPPING_PROFILES, status: 'default' }
 
   try {
     const data: unknown = JSON.parse(json)
     if (isMappingProfiles(data)) return { profiles: data, status: 'saved' }
+    if (hasUnsupportedVersion(data) ||
+      (isRecord(data) && Array.isArray(data.customProfiles) && data.customProfiles.some(hasUnsupportedVersion))
+    ) {
+      return { profiles: DEFAULT_MAPPING_PROFILES, status: 'unsupported' }
+    }
   } catch {
     // Treat unreadable JSON the same as an invalid profile.
   }
   return { profiles: DEFAULT_MAPPING_PROFILES, status: 'invalid' }
 }
 
-export function saveMappingProfiles(profiles: MappingProfiles, storage?: MappingStorage): 'saved' | 'unsaved' {
-  if (!isMappingProfiles(profiles)) return 'unsaved'
-
+function readStorage(storage?: MappingStorage) {
   try {
-    const target = storage ?? window.localStorage
-    target.setItem(MAPPING_STORAGE_KEY, JSON.stringify(profiles))
-    return 'saved'
+    return (storage ?? window.localStorage).getItem(MAPPING_STORAGE_KEY)
   } catch {
-    return 'unsaved'
+    return undefined
   }
+}
+
+export function loadMappingProfiles(storage?: MappingStorage): MappingSettings {
+  return readSettings(readStorage(storage))
+}
+
+export function createMappingProfileStore(storage?: MappingStorage) {
+  let baseline = readStorage(storage)
+  const settings = readSettings(baseline)
+
+  function save(profiles: MappingProfiles): MappingWriteStatus {
+    if (settings.status === 'unsupported') return 'unsupported'
+    if (!isMappingProfiles(profiles)) return 'unsaved'
+
+    try {
+      const target = storage ?? window.localStorage
+      // A tab can keep editing after another tab has saved a newer library.
+      if (target.getItem(MAPPING_STORAGE_KEY) !== (baseline ?? null)) return 'conflict'
+
+      const json = JSON.stringify(profiles)
+      target.setItem(MAPPING_STORAGE_KEY, json)
+      baseline = json
+      return 'saved'
+    } catch {
+      return 'unsaved'
+    }
+  }
+
+  return { settings, save }
 }
