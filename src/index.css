@@ -1,0 +1,19 @@
+:root {
+  color-scheme: dark;
+  color: #e0e8f2;
+  background: #101722;
+  font: 1rem/1.5 system-ui, 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid #91e5d6;
+  outline-offset: 3px;
+}
