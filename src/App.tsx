@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { mapDrumHit } from './midi/drumMapping'
+import { LivePerformanceMonitor } from './LivePerformanceMonitor'
+import { RecentDrumHits } from './RecentDrumHits'
+import type { HistoryEntry } from './RecentDrumHits'
+import { createDrumInput } from './midi/drumInput'
 import { parseMidiMessage } from './midi/midiParser'
-import type { NormalizedDrumHit } from './midi/midiTypes'
+import type { HiHatPedalPosition, NormalizedDrumHit } from './midi/midiTypes'
 import { ROLAND_TD07_MAPPING } from './midi/rolandTd07'
 import './App.css'
 
 const MAX_EVENTS = 20
 
-type HistoryEntry = NormalizedDrumHit & { id: number }
-
-function formatMidiBytes(bytes: readonly number[]) {
-  return bytes.map((byte) => byte.toString(16).padStart(2, '0')).join(' ').toUpperCase()
+type HiHatReadings = {
+  position: HiHatPedalPosition | null
+  latestHit: NormalizedDrumHit | null
 }
 
 function getConnectedInputs(access: MIDIAccess) {
@@ -26,12 +28,14 @@ function App() {
   const [inputs, setInputs] = useState<MIDIInput[]>([])
   const [selectedInput, setSelectedInput] = useState<MIDIInput | null>(null)
   const [events, setEvents] = useState<HistoryEntry[]>([])
+  const [hiHatReadings, setHiHatReadings] = useState<(HiHatReadings & { input: MIDIInput }) | null>(null)
   const [requesting, setRequesting] = useState(false)
   const [accessError, setAccessError] = useState<string | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
   const nextEventId = useRef(0)
 
   const activeInput = inputs.find((input) => input.id === selectedInput?.id)
+  const activeHiHat = hiHatReadings?.input === activeInput ? hiHatReadings : null
   const supportsMidi = typeof navigator.requestMIDIAccess === 'function'
 
   async function requestMidiAccess() {
@@ -73,32 +77,56 @@ function App() {
 
   useEffect(() => {
     if (!activeInput) return
+    const input = activeInput
 
+    const drumInput = createDrumInput(ROLAND_TD07_MAPPING)
     let cancelled = false
+
+    function updateHiHatReadings(update: Partial<HiHatReadings>) {
+      setHiHatReadings((previous) => {
+        const readings = previous?.input === input
+          ? previous
+          : { input, position: null, latestHit: null }
+        return { ...readings, ...update }
+      })
+    }
+
+    function resetHiHat() {
+      drumInput.reset()
+      setHiHatReadings((previous) => previous?.input === input ? null : previous)
+    }
+
+    function handleInputStateChange() {
+      if (input.state === 'disconnected') resetHiHat()
+    }
 
     function handleMessage(message: MIDIMessageEvent) {
       const { data, timeStamp } = message
-      if (!data) return
+      if (!data || input.state !== 'connected') return
 
-      const parsed = parseMidiMessage(data, timeStamp)
-      if (parsed?.type !== 'note-on') return
+      const event = drumInput.process(parseMidiMessage(data, timeStamp))
+      if (!event) return
 
-      const event: HistoryEntry = {
-        ...mapDrumHit(parsed, ROLAND_TD07_MAPPING),
-        id: nextEventId.current++,
+      if (event.type === 'pedal') {
+        updateHiHatReadings({ position: event.position })
+        return
       }
-      setEvents((previous) => [event, ...previous].slice(0, MAX_EVENTS))
+
+      const entry: HistoryEntry = { ...event.hit, id: nextEventId.current++ }
+      setEvents((previous) => [entry, ...previous].slice(0, MAX_EVENTS))
+      if (entry.pedalPosition !== undefined) updateHiHatReadings({ latestHit: entry })
     }
 
-    activeInput.addEventListener('midimessage', handleMessage)
-    void activeInput.open().then(
+    input.addEventListener('midimessage', handleMessage)
+    input.addEventListener('statechange', handleInputStateChange)
+    void input.open().then(
       () => {
         if (!cancelled) setInputError(null)
       },
       () => {
         if (!cancelled) {
           setInputError(
-            `Could not open ${getInputName(activeInput)}. Check whether another app is using it, then clear the selection and try again.`,
+            `Could not open ${getInputName(input)}. Check whether another app is using it, then clear the selection and try again.`,
           )
         }
       },
@@ -106,9 +134,11 @@ function App() {
 
     return () => {
       cancelled = true
-      activeInput.removeEventListener('midimessage', handleMessage)
+      input.removeEventListener('midimessage', handleMessage)
+      input.removeEventListener('statechange', handleInputStateChange)
+      resetHiHat()
       // A disconnected input may reject close().
-      void activeInput.close().catch(() => {})
+      void input.close().catch(() => {})
     }
   }, [activeInput])
 
@@ -142,7 +172,7 @@ function App() {
       </header>
 
       <section className="panel" aria-labelledby="input-heading">
-        <h2 id="input-heading">MIDI input</h2>
+        <h2 id="input-heading">MIDI Device Connection</h2>
         <div className="input-controls">
           <button
             type="button"
@@ -161,6 +191,7 @@ function App() {
                 setSelectedInput(input ?? null)
                 setInputError(null)
                 setEvents([])
+                setHiHatReadings(null)
               }}
             >
               <option value="">Choose an input</option>
@@ -184,43 +215,12 @@ function App() {
         )}
       </section>
 
-      <section className="panel" aria-labelledby="events-heading">
-        <div className="log-heading">
-          <h2 id="events-heading">Recent Note On events</h2>
-          <span>{events.length} / {MAX_EVENTS}</span>
-        </div>
-        <div className="event-table" role="region" tabIndex={0} aria-labelledby="events-heading">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Note number</th>
-                <th scope="col">Instrument</th>
-                <th scope="col">Articulation</th>
-                <th scope="col">Velocity</th>
-                <th scope="col">Channel</th>
-                <th scope="col">Timestamp (ms)</th>
-                <th scope="col">Raw bytes (hex)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.length === 0 && (
-                <tr><td colSpan={7}>Play a pad on the selected input to see events here.</td></tr>
-              )}
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td>{event.note}</td>
-                  <td>{event.instrument}</td>
-                  <td>{event.articulation ?? '—'}</td>
-                  <td>{event.velocity}</td>
-                  <td>{event.channel}</td>
-                  <td>{event.timestamp.toFixed(2)}</td>
-                  <td><code>{formatMidiBytes(event.bytes)}</code></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <LivePerformanceMonitor
+        latestHit={events[0] ?? null}
+        pedalPosition={activeHiHat?.position ?? null}
+        latestHiHatHit={activeHiHat?.latestHit ?? null}
+      />
+      <RecentDrumHits events={events} limit={MAX_EVENTS} />
     </main>
   )
 }

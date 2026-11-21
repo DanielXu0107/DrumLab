@@ -1,5 +1,7 @@
 import type { DrumMappingConfig, DrumNoteMapping } from './midiTypes'
 
+export const ROLAND_TD07_PEDAL_DISPLAY_RANGE = Object.freeze({ min: 0, max: 90 })
+
 function entry(instrument: string, articulation: string | null = null): DrumNoteMapping {
   return Object.freeze({ instrument, articulation })
 }

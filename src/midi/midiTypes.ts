@@ -35,3 +35,13 @@ export type DrumNoteMapping = {
 export type DrumMappingConfig = Readonly<Partial<Record<number, DrumNoteMapping>>>
 
 export type NormalizedDrumHit = MidiNoteOnEvent & DrumNoteMapping
+
+export type HiHatPedalPosition = {
+  readonly value: number
+  readonly channel: number
+  readonly timestamp: number
+}
+
+export type TrackedDrumHit = NormalizedDrumHit & {
+  readonly pedalPosition?: HiHatPedalPosition | null
+}
