@@ -10,6 +10,8 @@ export type MappingProfile = {
   readonly entries: readonly MappingEntry[]
 }
 
+export type MappingProfileData = Omit<MappingProfile, 'id'>
+
 export type MappingProfiles = {
   readonly version: 1
   readonly activeProfileId: string
@@ -69,20 +71,28 @@ export function createMappingProfile(profiles: MappingProfiles, name: string): M
   const trimmedName = name.trim()
   if (!trimmedName) return null
 
+  const added = appendMappingProfile(profiles, {
+    version: 1,
+    name: trimmedName,
+    entries: getActiveMappingProfile(profiles).entries,
+  })
+  return { ...added.profiles, activeProfileId: added.profile.id }
+}
+
+export function appendMappingProfile(profiles: MappingProfiles, data: MappingProfileData) {
   const ids = new Set(profiles.customProfiles.map((profile) => profile.id))
   let number = ids.size + 1
   while (ids.has(`custom-${number}`)) number += 1
 
   const profile: MappingProfile = {
-    version: 1,
+    version: data.version,
     id: `custom-${number}`,
-    name: trimmedName,
-    entries: [...getActiveMappingProfile(profiles).entries],
+    name: data.name,
+    entries: [...data.entries],
   }
   return {
-    ...profiles,
-    activeProfileId: profile.id,
-    customProfiles: [...profiles.customProfiles, profile],
+    profile,
+    profiles: { ...profiles, customProfiles: [...profiles.customProfiles, profile] },
   }
 }
 

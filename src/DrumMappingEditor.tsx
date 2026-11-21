@@ -1,11 +1,13 @@
 import { memo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { MappingProfileTransfer } from './MappingProfileTransfer'
+import { MappingTargetFields } from './MappingTargetFields'
+import { MidiLearnPanel } from './MidiLearnPanel'
+import type { MidiLearnControls } from './MidiLearnPanel'
 import {
   createMappingProfile,
   DEFAULT_MAPPING_PROFILE,
   getActiveMappingProfile,
-  getArticulations,
-  MAPPING_INSTRUMENTS,
   replaceMappingProfile,
   resetMappingProfile,
   updateMappingEntry,
@@ -24,6 +26,8 @@ type DrumMappingEditorProps = {
   profiles: MappingProfiles
   saveStatus: MappingSaveStatus
   onChange: (profiles: MappingProfiles) => void
+  onImported: (profiles: MappingProfiles) => void
+  midiLearn: MidiLearnControls
 }
 
 const SAVE_MESSAGES: Record<MappingSaveStatus, string> = {
@@ -42,6 +46,8 @@ export const DrumMappingEditor = memo(function DrumMappingEditor({
   profiles,
   saveStatus,
   onChange,
+  onImported,
+  midiLearn,
 }: DrumMappingEditorProps) {
   const [profileName, setProfileName] = useState('')
   const [profileError, setProfileError] = useState('')
@@ -146,6 +152,7 @@ export const DrumMappingEditor = memo(function DrumMappingEditor({
         </div>
         {profileError && <p id="mapping-profile-error" className="error" role="alert">{profileError}</p>}
         <p role="status">{SAVE_MESSAGES[saveStatus]}</p>
+        <MappingProfileTransfer profile={activeProfile} profiles={profiles} onImported={onImported} />
 
         {editable && (
           <div className="mapping-actions">
@@ -181,37 +188,13 @@ export const DrumMappingEditor = memo(function DrumMappingEditor({
                   aria-describedby={assigned ? 'mapping-note-assignment' : undefined}
                 />
               </label>
-              <label>
-                Instrument
-                <select
-                  value={draft.instrument}
-                  onChange={(event) => {
-                    const instrument = event.target.value
-                    setDraft({ ...draft, instrument, articulation: getArticulations(instrument)[0] ?? null })
-                    setEditError('')
-                  }}
-                >
-                  {MAPPING_INSTRUMENTS.map((instrument) => (
-                    <option key={instrument} value={instrument}>{instrument}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Articulation
-                <select
-                  value={draft.articulation ?? ''}
-                  onChange={(event) => {
-                    setDraft({ ...draft, articulation: event.target.value || null })
-                    setEditError('')
-                  }}
-                >
-                  {getArticulations(draft.instrument).map((articulation) => (
-                    <option key={articulation ?? 'none'} value={articulation ?? ''}>
-                      {articulation ?? 'None'}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <MappingTargetFields
+                target={draft}
+                onChange={(target) => {
+                  setDraft({ ...draft, ...target })
+                  setEditError('')
+                }}
+              />
             </div>
             {assigned && (
               <p id="mapping-note-assignment" className="mapping-note">
@@ -225,6 +208,8 @@ export const DrumMappingEditor = memo(function DrumMappingEditor({
             </div>
           </form>
         )}
+
+        <MidiLearnPanel profile={activeProfile} {...midiLearn} />
 
         <div className="event-table mapping-table" role="region" aria-label="Drum assignments" tabIndex={0}>
           <table>

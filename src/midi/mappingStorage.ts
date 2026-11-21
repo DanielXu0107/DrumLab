@@ -1,14 +1,13 @@
 import {
   DEFAULT_MAPPING_PROFILE,
   DEFAULT_MAPPING_PROFILES,
-  isMidiNote,
-  isSupportedMapping,
 } from './mappingProfiles'
 import type { MappingProfile, MappingProfiles } from './mappingProfiles'
+import { isRecord, validateMappingProfileData } from './mappingProfileValidation'
 
 export const MAPPING_STORAGE_KEY = 'drumlab:mapping-profiles:v1'
 
-type MappingStorage = Pick<Storage, 'getItem' | 'setItem'>
+export type MappingStorage = Pick<Storage, 'getItem' | 'setItem'>
 export type MappingSaveStatus = 'default' | 'saved' | 'invalid' | 'unavailable' | 'unsaved'
 
 export type MappingSettings = {
@@ -16,27 +15,9 @@ export type MappingSettings = {
   status: MappingSaveStatus
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function isMappingProfile(value: unknown): value is MappingProfile {
-  if (
-    !isRecord(value) || value.version !== 1 ||
-    typeof value.id !== 'string' || !value.id.trim() || value.id === DEFAULT_MAPPING_PROFILE.id ||
-    typeof value.name !== 'string' || !value.name.trim() || !Array.isArray(value.entries)
-  ) return false
-
-  const notes = new Set<number>()
-  for (const entry of value.entries) {
-    if (
-      !isRecord(entry) || !isMidiNote(entry.note) || notes.has(entry.note) ||
-      !isSupportedMapping(entry.instrument, entry.articulation)
-    ) return false
-
-    notes.add(entry.note)
-  }
-  return true
+  return isRecord(value) && typeof value.id === 'string' && Boolean(value.id.trim()) &&
+    value.id !== DEFAULT_MAPPING_PROFILE.id && validateMappingProfileData(value).type === 'valid'
 }
 
 function isMappingProfiles(value: unknown): value is MappingProfiles {

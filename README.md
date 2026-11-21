@@ -1,5 +1,29 @@
 # React + TypeScript + Vite
 
+## DrumLab mapping profile files
+
+In **Drum Mapping**, choose **Export Profile** to download the active profile as JSON. Use **Import Profile** to preview a local `.json` file of up to 1 MiB. **Confirm Import** saves an editable copy with a fresh ID. Select it from **Active profile** to use it.
+
+Version 1 uses the same mapping fields as a stored DrumLab profile.
+
+```json
+{
+  "version": 1,
+  "name": "Practice kit",
+  "entries": [
+    { "note": 36, "instrument": "Kick", "articulation": null },
+    { "note": 38, "instrument": "Snare", "articulation": "Head" }
+  ]
+}
+```
+
+- Each integer MIDI note from 0 through 127 can appear once. Several notes can share the same supported instrument and articulation. Use `null` for an instrument with no articulation. Assignments apply across channels.
+- The file contains a single profile. Export omits its local ID. Import also accepts a version 1 profile object with an `id` and assigns a new local one.
+- Name collisions are matched case-insensitively, including the built-in preset name. The preview shows the next available name, such as `Practice kit (2)`.
+- Unsupported versions or invalid entries stop the import. A future schema migration can validate an older version and convert it explicitly before saving. Exporting and reimporting the TD-07 preset creates an editable copy.
+
+## Vite template
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
