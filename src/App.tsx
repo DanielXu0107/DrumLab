@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DrumMappingEditor } from './DrumMappingEditor'
 import { LivePerformanceMonitor } from './LivePerformanceMonitor'
+import { Metronome } from './Metronome'
 import type { MidiLearnControls } from './MidiLearnPanel'
 import { RecentDrumHits } from './RecentDrumHits'
 import type { HistoryEntry } from './RecentDrumHits'
@@ -341,6 +342,7 @@ function App() {
         onImported={showImportedProfiles}
         midiLearn={midiLearn}
       />
+      <Metronome />
       <LivePerformanceMonitor
         latestHit={events[0] ?? null}
         pedalPosition={activeHiHat?.position ?? null}

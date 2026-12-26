@@ -1,0 +1,287 @@
+.metronome {
+  --mint: #91e5d6;
+  --inset: #121a26;
+  --muted: #adb9c9;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.metronome header,
+.metro-transport,
+.metro-stepper,
+.metro-range,
+.metro-label,
+.metro-choices > div,
+.beat-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.metronome header {
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+
+.metronome header [role="status"] {
+  color: var(--muted);
+}
+
+.metronome header [role="status"]::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.metronome header [data-running="true"] {
+  color: var(--mint);
+}
+
+.metronome button,
+.metro-stepper input,
+.metro-choices > div {
+  min-height: 2.625rem;
+  border: 1px solid #52627a;
+  border-radius: 0.45rem;
+  color: inherit;
+  background: var(--inset);
+  font: inherit;
+  font-weight: 600;
+}
+
+.metronome button {
+  padding: 0 0.875rem;
+  cursor: pointer;
+}
+
+.metronome button:disabled,
+.metro-choices:disabled,
+.metro-stepper input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.metronome button:hover:enabled {
+  border-color: var(--mint);
+}
+
+.metro-transport {
+  margin-left: auto;
+}
+
+.metro-transport button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 6rem;
+}
+
+.metro-transport button:enabled {
+  color: #102822;
+  background: var(--mint);
+}
+
+.metro-transport svg {
+  width: 1rem;
+  fill: currentColor;
+}
+
+.beat-strip {
+  gap: 0.375rem;
+  padding: 0;
+  margin: 1rem 0 1.25rem;
+  list-style: none;
+}
+
+.beat-strip li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.75rem;
+  border: 1px solid #354358;
+  border-radius: 0.4rem;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.beat-strip [data-accent="strong"] {
+  color: var(--mint);
+  border-color: #568e8c;
+  background: #1b353e;
+}
+
+.beat-strip [data-accent="secondary"] {
+  color: #f2d59d;
+  border-color: #937d59;
+}
+
+.beat-strip li:not([data-accent="normal"])::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  transform: rotate(45deg);
+  border: 1px solid currentColor;
+}
+
+.beat-strip [data-accent="strong"]::before {
+  background: currentColor;
+}
+
+.beat-strip li[aria-current] {
+  background: #dbe5f4;
+  color: #101722;
+  box-shadow: inset 0 -4px #7488a3;
+}
+
+.beat-strip [data-accent="strong"][aria-current] {
+  background: var(--mint);
+  box-shadow: inset 0 -4px #44aa9c;
+}
+
+.beat-strip [data-accent="secondary"][aria-current] {
+  background: #f2d59d;
+  box-shadow: inset 0 -4px #b49357;
+}
+
+.metro-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 1rem clamp(1rem, 3vw, 2.25rem);
+}
+
+.metro-controls > div,
+.metro-choices,
+.metro-stepper input,
+.metro-range input {
+  min-width: 0;
+}
+
+.metro-label,
+.metro-choices legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.metro-label {
+  justify-content: space-between;
+}
+
+.metro-label button {
+  color: var(--mint);
+  background: none;
+  min-height: 0;
+  border: none;
+  padding: 0;
+  font-weight: 500;
+}
+
+.metro-label button:hover:enabled {
+  text-decoration: underline;
+}
+
+.metro-stepper input {
+  width: 100%;
+  text-align: center;
+  font-size: 1.25rem;
+  height: 2.625rem;
+}
+
+.metro-stepper input[aria-invalid="true"] {
+  border-color: #ffb0aa;
+}
+
+.metro-range {
+  margin-top: 0.625rem;
+  color: var(--muted);
+}
+
+.metro-range input {
+  margin: 0;
+  flex: 1;
+  height: 1.5rem;
+  accent-color: var(--mint);
+}
+
+label.metro-range span {
+  width: 3.2rem;
+  text-align: right;
+}
+
+.metro-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.metro-choices > div {
+  padding: 0.1875rem;
+  gap: 0.125rem;
+}
+
+.metro-choices label {
+  flex: 1;
+}
+
+.metro-choices span {
+  display: block;
+  border-radius: 0.25rem;
+  padding: 0.375rem 0.25rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.metro-choices:enabled span {
+  cursor: pointer;
+}
+
+.metro-choices:enabled label:hover span {
+  color: white;
+}
+
+.metro-choices input:focus-visible + span {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.metro-choices label input:checked + span {
+  background: var(--mint);
+  color: #102822;
+}
+
+@media (max-width: 55rem) {
+  .metro-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .metro-controls > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 39rem) {
+  .metro-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .metro-transport {
+    width: 100%;
+  }
+
+  .metro-transport button {
+    flex: 1;
+  }
+
+  .beat-strip {
+    gap: 0.25rem;
+  }
+}
