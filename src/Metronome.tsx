@@ -1,25 +1,36 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState, useSyncExternalStore } from 'react'
 import { BeatIndicator } from './BeatIndicator'
+import { PracticeSessionPanel } from './PracticeSessionPanel'
+import type { PracticeController } from './practice/controller'
+import type { MidiSource } from './practice/session'
 import { isSound, SOUNDS } from './audio/clickSounds'
 import { isMeter, METERS } from './audio/meter'
-import { createMetronome, isValidBpm, MAX_BPM, MIN_BPM, type MetronomeStatus } from './audio/metronome'
+import { isValidBpm, MAX_BPM, MIN_BPM, type MetronomeStatus } from './audio/metronome'
 import {
   DEFAULT_SETTINGS, loadSettings, saveSettings, stepTempo, type MetronomeSettings,
 } from './audio/metronomeSettings'
+import { isSubdivision, TICKS_PER_CLICK } from './audio/rhythm'
 import './Metronome.css'
 
 const meters = Object.keys(METERS).filter(isMeter)
 const sounds = Object.keys(SOUNDS).filter(isSound)
+const subdivisions = Object.keys(TICKS_PER_CLICK).filter(isSubdivision)
+const statusText: Record<MetronomeStatus, string> = {
+  stopped: 'Stopped', starting: 'Starting…', countIn: 'Count-in', playing: 'Playing', error: 'Stopped',
+}
 
-type ChoicesProps<T extends string> = {
+type ChoicesProps<T extends string | number> = {
   label: string
-  options: T[]
+  options: readonly T[]
+  labels?: Record<T, string>
   selected: T
   disabled?: boolean
   onSelect: (value: T) => void
 }
 
-function Choices<T extends string>({ label, options, selected, disabled, onSelect }: ChoicesProps<T>) {
+function Choices<T extends string | number>({
+  label, options, labels, selected, disabled, onSelect,
+}: ChoicesProps<T>) {
   return (
     <fieldset disabled={disabled} className="metro-choices">
       <legend>{label}</legend>
@@ -34,7 +45,7 @@ function Choices<T extends string>({ label, options, selected, disabled, onSelec
               checked={selected === option}
               onChange={() => onSelect(option)}
             />
-            <span>{option}</span>
+            <span>{labels?.[option] ?? option}</span>
           </label>
         ))}
       </div>
@@ -42,17 +53,24 @@ function Choices<T extends string>({ label, options, selected, disabled, onSelec
   )
 }
 
-export const Metronome = memo(function Metronome() {
+type MetronomeProps = {
+  controller: PracticeController
+  source: MidiSource
+}
+
+export const Metronome = memo(function Metronome({ controller, source }: MetronomeProps) {
   const [settings, setSettings] = useState(loadSettings)
-  const { bpm, meter, sound, volume } = settings
+  const { bpm, meter, sound, volume, subdivision, countInBars } = settings
   const [draft, setDraft] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
-  const [status, setStatus] = useState<MetronomeStatus>('stopped')
-  const [engine] = useState(() => createMetronome(setStatus))
-  useEffect(() => engine.dispose, [engine])
+  const { owner, status } = useSyncExternalStore(
+    controller.subscribe, controller.getTransport, controller.getTransport,
+  )
 
   const valid = draft === null || isValidBpm(Number(draft))
-  const active = status === 'running' || status === 'starting'
+  const running = status === 'playing' || status === 'countIn'
+  const active = owner !== null
+  const practicing = owner === 'practice'
 
   function update(change: Partial<MetronomeSettings>) {
     const next = { ...settings, ...change }
@@ -65,34 +83,42 @@ export const Metronome = memo(function Metronome() {
     update({ bpm: next })
   }
 
-  return (
+  const controls = (
     <section className="panel metronome" aria-labelledby="metronome-heading">
       <header>
         <h2 id="metronome-heading">Metronome</h2>
-        <span role="status" data-running={status === 'running'}>
-          {status === 'starting' ? 'Starting…' : status === 'running' ? 'Running' : 'Stopped'}
+        <span role="status" data-phase={status}>
+          {practicing ? 'Practice mode' : statusText[status]}
         </span>
-        <div className="metro-transport">
-          <button
-            type="button"
-            disabled={active || !valid}
-            onClick={() => void engine.start(bpm, volume / 100, meter, sound)}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z" /></svg>
-            Start
-          </button>
-          <button type="button" disabled={!active} onClick={engine.stop}>
-            <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="1" /></svg>
-            Stop
-          </button>
-        </div>
+        {practicing ? <a className="metro-link" href="#practice">Practice controls ↓</a> : (
+          <div className="metro-transport">
+            <button
+              type="button"
+              disabled={active || !valid}
+              onClick={() => void controller.startStandalone(settings)}
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z" /></svg>
+              Start
+            </button>
+            <button type="button" disabled={!active} onClick={controller.stopStandalone}>
+              <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="1" /></svg>
+              Stop
+            </button>
+          </div>
+        )}
       </header>
 
-      <BeatIndicator
-        key={status}
-        meter={meter}
-        readPosition={status === 'running' ? engine.getPosition : undefined}
-      />
+      {practicing ? (
+        <p className="metro-lock">Sound and volume stay adjustable. Finish practice to change the rhythm.</p>
+      ) : (
+        <BeatIndicator
+          key={running ? 'running' : 'idle'}
+          meter={meter}
+          subdivision={subdivision}
+          countingBars={status === 'countIn' ? countInBars : 0}
+          readPosition={running ? controller.getPosition : undefined}
+        />
+      )}
 
       <div className="metro-controls">
         <div>
@@ -133,6 +159,18 @@ export const Metronome = memo(function Metronome() {
             <span>{MAX_BPM}</span>
           </div>
           {!valid && <p className="error" id="tempo-error">Enter a tempo from {MIN_BPM} to {MAX_BPM} BPM.</p>}
+          <label className="metro-range">
+            Volume
+            <input
+              type="range" min="0" max="100" value={volume} aria-valuetext={`${volume}%`}
+              onChange={(event) => {
+                const volume = event.currentTarget.valueAsNumber
+                controller.setVolume(volume / 100)
+                update({ volume })
+              }}
+            />
+            <span aria-hidden="true">{volume}%</span>
+          </label>
         </div>
 
         <div>
@@ -140,40 +178,48 @@ export const Metronome = memo(function Metronome() {
             label="Time signature" options={meters} selected={meter} disabled={active}
             onSelect={(meter) => update({ meter })}
           />
-          <p>
-            {meter === '6/8'
-              ? 'Quarter-note BPM. Six eighth-note clicks per bar. Strong accent on 1, lighter accent on 4.'
-              : 'One click per quarter note. Beat 1 is accented.'}
-          </p>
+          <Choices
+            label="Subdivision" options={subdivisions} selected={subdivision} disabled={active}
+            labels={{ '1/4': 'Quarter', '1/8': 'Eighth', '1/16': 'Sixteenth' }}
+            onSelect={(subdivision) => update({ subdivision })}
+          />
         </div>
 
         <div>
           <Choices
             label="Click sound" options={sounds} selected={sound}
             onSelect={(sound) => {
-              engine.setSound(sound)
+              controller.setSound(sound)
               update({ sound })
             }}
           />
-          <label className="metro-range">
-            Volume
-            <input
-              type="range" min="0" max="100" value={volume} aria-valuetext={`${volume}%`}
-              onChange={(event) => {
-                const volume = event.currentTarget.valueAsNumber
-                engine.setVolume(volume / 100)
-                update({ volume })
-              }}
-            />
-            <span aria-hidden="true">{volume}%</span>
-          </label>
+          <Choices
+            label="Count-in" options={[0, 1, 2] as const} selected={countInBars} disabled={active}
+            labels={{ 0: 'Off', 1: '1 Bar', 2: '2 Bars' }}
+            onSelect={(countInBars) => update({ countInBars })}
+          />
         </div>
       </div>
-      {active && <p className="metro-hint">Stop to change tempo or time signature.</p>}
+      {meter === '6/8' && (
+        <p>
+          Quarter-note BPM. {subdivision === '1/4'
+            ? 'Three clicks on positions 1, 3 and 5 per bar, distinct from the usual two dotted-quarter beats.'
+            : 'Six eighth-note positions per bar. Strong accent on 1, lighter accent on 4.'}
+          {countInBars > 0 && ' Count-in always sounds all six positions.'}
+        </p>
+      )}
+      {owner === 'standalone' && <p>Stop to change tempo, time signature, subdivision or count-in.</p>}
       {!saved && <p className="error" role="status">Settings are available for this session only.</p>}
-      {status === 'error' && (
-        <p className="error" role="alert">Audio unavailable. Check browser sound permissions and try Start again.</p>
+      {status === 'error' && !practicing && (
+        <p className="error" role="alert">Audio interrupted or unavailable. Check browser sound permissions and try again.</p>
       )}
     </section>
+  )
+
+  return (
+    <>
+      {controls}
+      <PracticeSessionPanel controller={controller} source={source} settings={settings} validTempo={valid} />
+    </>
   )
 })

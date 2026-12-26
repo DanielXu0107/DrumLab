@@ -33,6 +33,7 @@ const accents = {
   strong: { pitch: 1.4, gain: 1 },
   secondary: { pitch: 1.18, gain: 0.86 },
   normal: { pitch: 1, gain: 0.72 },
+  subdivision: { pitch: 0.9, gain: 0.42 },
 }
 
 export function clickTones(sound: Sound, accent: Accent): Tone[] {

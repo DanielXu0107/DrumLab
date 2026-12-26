@@ -30,6 +30,9 @@ function oscillator() {
 function setup() {
   const context = {
     currentTime: 1,
+    state: 'running',
+    onstatechange: null as (() => void) | null,
+    getOutputTimestamp: vi.fn(() => ({ contextTime: 0.95, performanceTime: 12550 })),
     destination: {},
     createGain: vi.fn(gainNode),
     createOscillator: vi.fn(oscillator),
@@ -44,6 +47,37 @@ function setup() {
 
 describe('Web Audio clicks', () => {
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('uses a paired output timestamp to convert audio seconds to MIDI milliseconds', () => {
+    const { audio } = setup()
+    expect(audio.playbackTime).toBe(0.95)
+    expect(audio.performanceTimeAt(0.7)).toBeCloseTo(12300)
+    expect(audio.performanceTimeAt(1.45)).toBeCloseTo(13050)
+  })
+
+  it('removes the suspension handler when closing audio', () => {
+    const { audio, context } = setup()
+    const interrupt = vi.fn()
+    audio.onInterruption(interrupt)
+    context.onstatechange?.()
+    expect(interrupt).not.toHaveBeenCalled()
+    context.state = 'suspended'
+    context.onstatechange?.()
+    expect(interrupt).toHaveBeenCalledTimes(1)
+    audio.close()
+    expect(context.onstatechange).toBeNull()
+  })
+
+  it('detects an interruption that already occurred during resume', async () => {
+    const { audio, context } = setup()
+    await audio.resume()
+    context.state = 'interrupted'
+    const interrupt = vi.fn()
+    audio.onInterruption(interrupt)
+    expect(interrupt).toHaveBeenCalledTimes(1)
+    audio.close()
+    expect(context.onstatechange).toBeNull()
+  })
 
   it('schedules a higher accent and a normal click through one volume control', () => {
     const { audio, context, master } = setup()
@@ -85,15 +119,19 @@ describe('Web Audio clicks', () => {
     const strong = clickTones(sound, 'strong')
     const secondary = clickTones(sound, 'secondary')
     const normal = clickTones(sound, 'normal')
+    const subdivision = clickTones(sound, 'subdivision')
     expect(strong.reduce((sum, tone) => sum + tone.peak, 0)).toBeLessThan(0.65)
     for (const [i, tone] of strong.entries()) {
       expect(tone.hz).toBeGreaterThan(secondary[i].hz)
       expect(secondary[i].hz).toBeGreaterThan(normal[i].hz)
       expect(tone.peak).toBeGreaterThan(secondary[i].peak)
       expect(secondary[i].peak).toBeGreaterThan(normal[i].peak)
+      expect(subdivision[i].peak).toBeGreaterThan(0)
+      expect(subdivision[i].peak).toBeLessThan(normal[i].peak)
       expect(tone.attack).toBeGreaterThan(0)
       expect(tone.attack).toBeLessThan(tone.duration)
-      expect(tone.duration).toBeLessThan(0.125) // Shortest interval at 240 BPM in 6/8.
+      // Even at 240 BPM a tone can overlap at most one more sixteenth.
+      expect(tone.duration).toBeLessThan(2 * 0.0625)
     }
   })
 

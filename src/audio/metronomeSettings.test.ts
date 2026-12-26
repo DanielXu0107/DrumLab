@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, loadSettings, METRONOME_KEY, saveSettings, stepTempo 
 describe('metronome settings', () => {
   it('starts at 120 BPM in 4/4 with Sharp and 50% volume', () => {
     expect(loadSettings({ getItem: () => null })).toEqual({
-      bpm: 120, meter: '4/4', sound: 'Sharp', volume: 50,
+      bpm: 120, meter: '4/4', sound: 'Sharp', volume: 50, subdivision: '1/4', countInBars: 0,
     })
   })
 
@@ -14,11 +14,34 @@ describe('metronome settings', () => {
       getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, json: string) => data.set(key, json),
     }
-    const settings = { bpm: 180, meter: '6/8', sound: 'Woodblock', volume: 0 } as const
+    const settings = {
+      bpm: 180, meter: '6/8', sound: 'Woodblock', volume: 0, subdivision: '1/16', countInBars: 2,
+    } as const
     expect(saveSettings(settings, storage)).toBe(true)
     expect(data.get(METRONOME_KEY)).toBe(JSON.stringify(settings))
     expect(loadSettings(storage)).toEqual(settings)
     expect(data.get('drumlab:mapping-profiles:v1')).toBe('untouched')
+  })
+
+  it.each(['2/4', '3/4', '4/4', '6/8'])('keeps the Phase 2 rhythm and settings for %s', (meter) => {
+    const previous = { bpm: 163, meter, sound: 'Woodblock', volume: 27 }
+    expect(loadSettings({ getItem: () => JSON.stringify(previous) })).toEqual({
+      ...previous, subdivision: meter === '6/8' ? '1/8' : '1/4', countInBars: 0,
+    })
+  })
+
+  it.each(['1/32', 'constructor', 4, null])('defaults invalid subdivision %s independently', (subdivision) => {
+    const settings = { ...DEFAULT_SETTINGS, bpm: 65, meter: '6/8', countInBars: 1, subdivision }
+    expect(loadSettings({ getItem: () => JSON.stringify(settings) })).toEqual({
+      ...settings, subdivision: '1/8',
+    })
+  })
+
+  it.each([-1, 3, 0.5, '2', null])('defaults invalid count-in %s to Off', (countInBars) => {
+    const settings = { ...DEFAULT_SETTINGS, volume: 0, subdivision: '1/16', countInBars }
+    expect(loadSettings({ getItem: () => JSON.stringify(settings) })).toEqual({
+      ...settings, countInBars: 0,
+    })
   })
 
   it.each([

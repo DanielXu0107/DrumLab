@@ -4,6 +4,8 @@ import type { Accent } from './meter'
 export interface ClickAudio {
   readonly currentTime: number
   readonly playbackTime: number
+  performanceTimeAt(contextSeconds: number): number
+  onInterruption(handler: () => void): void
   resume(): Promise<void>
   scheduleClick(time: number, accent: Accent, sound: Sound): void
   setVolume(volume: number): void
@@ -31,6 +33,23 @@ export function createClickAudio(): ClickAudio {
     get playbackTime() {
       return context.getOutputTimestamp?.().contextTime ?? context.currentTime
     },
+    performanceTimeAt(contextSeconds) {
+      // MIDI event timestamps share performance.now()'s millisecond origin.
+      // The output timestamp pairs that clock with a position in audio seconds.
+      const stamp = context.getOutputTimestamp?.()
+      if (stamp?.performanceTime && stamp.contextTime !== undefined) {
+        return stamp.performanceTime + (contextSeconds - stamp.contextTime) * 1000
+      }
+      return performance.now() + (contextSeconds - context.currentTime) * 1000
+    },
+    onInterruption(handler) {
+      function checkState() {
+        if (context.state !== 'running') handler()
+      }
+      context.onstatechange = checkState
+      // The context may have been interrupted while resume() was settling.
+      checkState()
+    },
     resume: () => context.resume(),
     setVolume(volume) {
       master.gain.setTargetAtTime(volume, context.currentTime, 0.005)
@@ -52,13 +71,14 @@ export function createClickAudio(): ClickAudio {
       }
     },
     close() {
+      context.onstatechange = null
       master.disconnect()
       for (const source of clicks.keys()) {
         // An immediate stop also cancels an oscillator scheduled in the future.
         source.stop()
         disconnect(source)
       }
-      void context.close()
+      if (context.state !== 'closed') void context.close()
     },
   }
 }

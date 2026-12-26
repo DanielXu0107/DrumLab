@@ -1,21 +1,27 @@
 import { isSound, type Sound } from './clickSounds'
 import { isMeter, type Meter } from './meter'
 import { isValidBpm, MAX_BPM, MIN_BPM } from './metronome'
+import { defaultSubdivision, isCountInBars, isSubdivision, type CountInBars, type Subdivision } from './rhythm'
 
 export const METRONOME_KEY = 'drumlab:metronome:v1'
 
-export type MetronomeSettings = Readonly<{
+type BaseSettings = Readonly<{
   bpm: number
   meter: Meter
   sound: Sound
   volume: number // Percent, as shown on the slider.
 }>
 
+export type MetronomeSettings = BaseSettings & Readonly<{
+  subdivision: Subdivision
+  countInBars: CountInBars
+}>
+
 export const DEFAULT_SETTINGS: MetronomeSettings = {
-  bpm: 120, meter: '4/4', sound: 'Sharp', volume: 50,
+  bpm: 120, meter: '4/4', sound: 'Sharp', volume: 50, subdivision: '1/4', countInBars: 0,
 }
 
-function isSettings(data: unknown): data is MetronomeSettings {
+function isBaseSettings(data: unknown): data is BaseSettings {
   return typeof data === 'object' && data !== null &&
     'bpm' in data && typeof data.bpm === 'number' && isValidBpm(data.bpm) &&
     'meter' in data && isMeter(data.meter) &&
@@ -28,9 +34,14 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): MetronomeSetti
   try {
     const json = (storage ?? window.localStorage).getItem(METRONOME_KEY)
     const data: unknown = json && JSON.parse(json)
-    if (isSettings(data)) {
+    if (isBaseSettings(data)) {
       const { bpm, meter, sound, volume } = data
-      return { bpm, meter, sound, volume }
+      // Phase 2 saved only the four base fields under this key.
+      const subdivision = 'subdivision' in data && isSubdivision(data.subdivision)
+        ? data.subdivision : defaultSubdivision(meter)
+      const countInBars = 'countInBars' in data && isCountInBars(data.countInBars)
+        ? data.countInBars : 0
+      return { bpm, meter, sound, volume, subdivision, countInBars }
     }
   } catch {
     // Missing storage permission or malformed JSON should never block playback.
@@ -39,7 +50,9 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): MetronomeSetti
 }
 
 export function saveSettings(settings: MetronomeSettings, storage?: Pick<Storage, 'setItem'>) {
-  if (!isSettings(settings)) return false
+  if (!isBaseSettings(settings) || !isSubdivision(settings.subdivision) || !isCountInBars(settings.countInBars)) {
+    return false
+  }
   try {
     const target = storage ?? window.localStorage
     target.setItem(METRONOME_KEY, JSON.stringify(settings))

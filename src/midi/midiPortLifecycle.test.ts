@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createMidiInputOpener } from './midiPortLifecycle'
+import { createMidiInputOpener, listenToMidiInput } from './midiPortLifecycle'
 
 function deferred() {
   let resolve!: () => void
@@ -8,6 +8,47 @@ function deferred() {
 }
 
 describe('MIDI port lifecycle', () => {
+  it('ignores a stale open that settles after disconnect and removes both listeners', async () => {
+    const opening = deferred()
+    const closed = deferred()
+    const port = Object.assign(new EventTarget(), {
+      id: 'td-07', state: 'connected' as MIDIPortDeviceState, connection: 'pending' as const,
+      open: vi.fn(() => opening.promise),
+      close: vi.fn(async () => { closed.resolve() }),
+    })
+    const handlers = { message: vi.fn(), opened: vi.fn(), failed: vi.fn(), disconnected: vi.fn() }
+    const release = listenToMidiInput(port, createMidiInputOpener(), handlers)
+    await Promise.resolve()
+    expect(port.open).toHaveBeenCalledOnce()
+    port.state = 'disconnected'
+    port.dispatchEvent(new Event('statechange'))
+    opening.resolve()
+    await closed.promise
+    port.dispatchEvent(new Event('statechange'))
+    port.dispatchEvent(new Event('midimessage'))
+    release()
+    expect(port.close).toHaveBeenCalledOnce()
+    expect(handlers.disconnected).toHaveBeenCalledOnce()
+    expect(handlers.opened).not.toHaveBeenCalled()
+    expect(handlers.failed).not.toHaveBeenCalled()
+    expect(handlers.message).not.toHaveBeenCalled()
+  })
+
+  it('reports a closed port instead of enabling MIDI Learn after a failed reopen', async () => {
+    const failed = deferred()
+    const port = Object.assign(new EventTarget(), {
+      id: 'td-07', state: 'connected' as const, connection: 'closed' as const,
+      open: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    })
+    const handlers = { message: vi.fn(), opened: vi.fn(), failed: failed.resolve, disconnected: vi.fn() }
+    const release = listenToMidiInput(port, createMidiInputOpener(), handlers)
+    await failed.promise
+    port.dispatchEvent(new Event('midimessage'))
+    release()
+    expect(handlers.message).not.toHaveBeenCalled()
+    expect(handlers.opened).not.toHaveBeenCalled()
+  })
+
   it('finishes an in-flight open, closes it, and only then reopens the same port', async () => {
     const openInput = createMidiInputOpener()
     const opening = deferred()

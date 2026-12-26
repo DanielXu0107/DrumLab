@@ -1,4 +1,19 @@
-# React + TypeScript + Vite
+# DrumLab
+
+DrumLab is a React and TypeScript practice app for electronic drums. It uses Web MIDI to monitor drum hits and Web Audio to play a metronome. The built-in mapping targets the Roland TD-07.
+
+## Run locally
+
+Install the locked dependencies with `npm ci`, then run `npm run dev`. Open the localhost URL in a browser with Web MIDI support, such as Chrome or Edge. Select **Request MIDI access** and choose the kit. The metronome and session timer also work without a MIDI device.
+
+Run `npm run build`, `npm run lint` and `npm test` for validation. Use `npm run preview` after building to check the production bundle. See the [v0.3.0 release audit and hardware checklist](docs/v0.3.0-rc-audit.md).
+
+## Practice timing
+
+- BPM always counts quarter notes. At 120 BPM a 4/4 bar lasts 2 seconds and a 6/8 bar lasts 1.5 seconds. In 6/8 the count-in sounds all six eighths. Quarter clicks during practice sound on positions 1, 3 and 5.
+- Count-in and paused time are excluded. **Resume** continues the partial bar. Only full bars count. The monitor keeps the latest 20 hits while session totals include every accepted hit during active practice.
+- A background tab can keep playing while scheduling remains timely. A page freeze, page hide, audio interruption or scheduling gap of at least 500 ms stops the click. Running practice pauses at the last reliable audio position. Select **Resume** to continue. Start a canceled count-in or standalone metronome again manually.
+- **Finish** keeps the summary in the open page. **New Session** or reloading the page clears it. Only metronome settings and mapping profiles are saved locally when browser storage is available.
 
 ## DrumLab mapping profile files
 
@@ -21,79 +36,3 @@ Version 1 uses the same mapping fields as a stored DrumLab profile.
 - The file contains a single profile. Export omits its local ID. Import also accepts a version 1 profile object with an `id` and assigns a new local one.
 - Name collisions are matched case-insensitively, including the built-in preset name. The preview shows the next available name, such as `Practice kit (2)`.
 - Unsupported versions or invalid entries stop the import. A future schema migration can validate an older version and convert it explicitly before saving. Exporting and reimporting the TD-07 preset creates an editable copy.
-
-## Vite template
-
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```

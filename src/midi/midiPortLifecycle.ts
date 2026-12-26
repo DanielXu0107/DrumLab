@@ -44,3 +44,56 @@ export function createMidiInputOpener() {
     }
   }
 }
+
+type InputPort = MidiPortOperations & Pick<MIDIInput,
+  'state' | 'connection' | 'addEventListener' | 'removeEventListener'>
+
+// One subscription belongs to one connection, even if the browser reuses the port.
+export function listenToMidiInput(
+  input: InputPort,
+  openInput: ReturnType<typeof createMidiInputOpener>,
+  handlers: {
+    message: (event: MIDIMessageEvent) => void
+    opened: () => void
+    failed: () => void
+    disconnected: () => void
+  },
+) {
+  const connection = openInput(input)
+  let released = false
+  let listening = false
+
+  function release() {
+    if (released) return
+    released = true
+    input.removeEventListener('statechange', checkConnection)
+    input.removeEventListener('midimessage', handlers.message)
+    void connection.release()
+  }
+
+  function checkConnection() {
+    if (input.state === 'disconnected' || (listening && input.connection === 'closed')) {
+      release()
+      handlers.disconnected()
+    }
+  }
+
+  input.addEventListener('statechange', checkConnection)
+  void connection.ready.then(
+    () => {
+      if (released) return
+      if (input.connection !== 'open') {
+        handlers.failed()
+        return
+      }
+      // Adding a message listener can itself open a port.
+      input.addEventListener('midimessage', handlers.message)
+      listening = true
+      handlers.opened()
+    },
+    () => {
+      if (!released) handlers.failed()
+    },
+  )
+  return release
+}
