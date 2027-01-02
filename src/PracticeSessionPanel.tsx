@@ -48,6 +48,14 @@ function Summary({ session }: { session: SessionData }) {
       <h3 id="summary-heading">Session summary</h3>
       <div className="summary-grid">
         <dl>
+          {config.exercise && <>
+            <div><dt>Exercise</dt><dd>{config.exercise.title} ({config.exercise.id})</dd></div>
+            <div><dt>Measures</dt><dd>{config.exercise.range.start}–{config.exercise.range.end}</dd></div>
+            <div><dt>Completed loops</dt><dd>{config.exercise.range.enabled
+              ? Math.floor(session.bars / (config.exercise.range.end - config.exercise.range.start + 1)) : 0}</dd></div>
+            <div><dt>Demo drums</dt><dd>{config.exercise.demo ? 'On' : 'Off'}</dd></div>
+            <div><dt>Metronome</dt><dd>{config.exercise.withClick ? 'On' : 'Off'}</dd></div>
+          </>}
           <div><dt>Subdivision</dt><dd>{config.subdivision}</dd></div>
           <div><dt>Count-in</dt><dd>{['Off', '1 bar', '2 bars'][config.countInBars]}</dd></div>
           <div><dt>Starting sound</dt><dd>{config.sound} · {config.volume}%</dd></div>
@@ -153,6 +161,7 @@ export function PracticeSessionPanel({ controller, source, settings, validTempo 
       {phase === 'completed' ? <Summary session={session} /> : (
         <>
           {owner === 'standalone' && <p>Stop the standalone metronome to start practice.</p>}
+          {owner === 'preview' && <p>Stop the exercise preview to start practice.</p>}
           {owner === 'practice' && status === 'error' && (
             <p role="alert" className="error">Audio interrupted. Your progress is saved here. Select Resume to retry.</p>
           )}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DrumMappingEditor } from './DrumMappingEditor'
+import { ExerciseLibrary } from './ExerciseLibrary'
 import { LivePerformanceMonitor } from './LivePerformanceMonitor'
 import { Metronome } from './Metronome'
 import type { MidiLearnControls } from './MidiLearnPanel'
@@ -361,6 +362,7 @@ function App() {
         onImported={showImportedProfiles}
         midiLearn={midiLearn}
       />
+      <ExerciseLibrary controller={practice} source={practiceSource} />
       <Metronome controller={practice} source={practiceSource} />
       <LivePerformanceMonitor
         latestHit={events[0] ?? null}

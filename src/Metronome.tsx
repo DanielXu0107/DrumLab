@@ -1,4 +1,4 @@
-import { memo, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useState, useSyncExternalStore } from 'react'
 import { BeatIndicator } from './BeatIndicator'
 import { PracticeSessionPanel } from './PracticeSessionPanel'
 import type { PracticeController } from './practice/controller'
@@ -71,6 +71,12 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
   const running = status === 'playing' || status === 'countIn'
   const active = owner !== null
   const practicing = owner === 'practice'
+  const previewing = owner === 'preview'
+
+  useEffect(() => {
+    controller.setSound(sound)
+    controller.setVolume(volume / 100)
+  }, [controller, sound, volume])
 
   function update(change: Partial<MetronomeSettings>) {
     const next = { ...settings, ...change }
@@ -88,9 +94,11 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
       <header>
         <h2 id="metronome-heading">Metronome</h2>
         <span role="status" data-phase={status}>
-          {practicing ? 'Practice mode' : statusText[status]}
+          {previewing ? 'Exercise preview' : practicing ? 'Practice mode' : statusText[status]}
         </span>
-        {practicing ? <a className="metro-link" href="#practice">Practice controls ↓</a> : (
+        {previewing ? (
+          <a className="metro-link" href="#exercise-preview">Preview controls ↑</a>
+        ) : practicing ? <a className="metro-link" href="#practice">Practice controls ↓</a> : (
           <div className="metro-transport">
             <button
               type="button"
@@ -108,7 +116,9 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
         )}
       </header>
 
-      {practicing ? (
+      {previewing ? (
+        <p className="metro-lock">The preview uses the exercise tempo and meter. Stop it to use the standalone metronome.</p>
+      ) : practicing ? (
         <p className="metro-lock">Sound and volume stay adjustable. Finish practice to change the rhythm.</p>
       ) : (
         <BeatIndicator
@@ -163,11 +173,7 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
             Volume
             <input
               type="range" min="0" max="100" value={volume} aria-valuetext={`${volume}%`}
-              onChange={(event) => {
-                const volume = event.currentTarget.valueAsNumber
-                controller.setVolume(volume / 100)
-                update({ volume })
-              }}
+              onChange={(event) => update({ volume: event.currentTarget.valueAsNumber })}
             />
             <span aria-hidden="true">{volume}%</span>
           </label>
@@ -188,10 +194,7 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
         <div>
           <Choices
             label="Click sound" options={sounds} selected={sound}
-            onSelect={(sound) => {
-              controller.setSound(sound)
-              update({ sound })
-            }}
+            onSelect={(sound) => update({ sound })}
           />
           <Choices
             label="Count-in" options={[0, 1, 2] as const} selected={countInBars} disabled={active}
@@ -200,7 +203,7 @@ export const Metronome = memo(function Metronome({ controller, source }: Metrono
           />
         </div>
       </div>
-      {meter === '6/8' && (
+      {!previewing && meter === '6/8' && (
         <p>
           Quarter-note BPM. {subdivision === '1/4'
             ? 'Three clicks on positions 1, 3 and 5 per bar, distinct from the usual two dotted-quarter beats.'

@@ -10,6 +10,9 @@ function fakeAudio() {
     onInterruption: vi.fn(),
     resume: vi.fn(async () => {}),
     scheduleClick: vi.fn<ClickAudio['scheduleClick']>(),
+    prepareDrums: vi.fn(),
+    scheduleDrum: vi.fn<ClickAudio['scheduleDrum']>(),
+    setDemoVolume: vi.fn(),
     setVolume: vi.fn<ClickAudio['setVolume']>(),
     close: vi.fn(),
   } satisfies ClickAudio

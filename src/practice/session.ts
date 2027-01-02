@@ -1,3 +1,4 @@
+import type { LoopRange } from '../exercises/loop'
 import { beatInterval } from '../audio/metronome'
 import type { MetronomeSettings } from '../audio/metronomeSettings'
 import { ticksPerBar } from '../audio/rhythm'
@@ -14,9 +15,17 @@ type InstrumentCounts = Readonly<{
   articulations: Readonly<Record<string, number>>
 }>
 
+export type ExerciseSession = Readonly<{
+  title: string
+  id: string
+  range: LoopRange
+  demo: boolean
+  withClick: boolean
+}>
+
 export type SessionData = Readonly<{
   phase: 'countIn' | 'running' | 'paused' | 'completed'
-  config: MetronomeSettings & MidiSource
+  config: MetronomeSettings & MidiSource & { exercise?: ExerciseSession }
   seconds: number
   bars: number
   hits: number
@@ -31,11 +40,11 @@ function snapshot(source: NamedSource | null) {
   return source && Object.freeze({ id: source.id, name: source.name })
 }
 
-export function beginSession(settings: MetronomeSettings, source: MidiSource): SessionData {
+export function beginSession(settings: MetronomeSettings, source: MidiSource, exercise?: ExerciseSession): SessionData {
   return {
     phase: settings.countInBars ? 'countIn' : 'running',
     config: Object.freeze({
-      ...settings, device: snapshot(source.device), profile: snapshot(source.profile),
+      ...settings, exercise, device: snapshot(source.device), profile: snapshot(source.profile),
     }),
     seconds: 0, bars: 0, hits: 0, instruments: {}, devices: [], profiles: [],
   }
